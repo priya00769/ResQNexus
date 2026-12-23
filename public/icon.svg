@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="108" fill="#0B1221"/>
+  <!-- Sky-cyan outer radar arcs -->
+  <path d="M256 64 A192 192 0 0 1 444 222" stroke="#38BDF8" stroke-width="18" stroke-linecap="butt"/>
+  <path d="M444 290 A192 192 0 0 1 290 444" stroke="#38BDF8" stroke-width="18" stroke-linecap="butt"/>
+  <path d="M222 444 A192 192 0 0 1 68 290" stroke="#38BDF8" stroke-width="18" stroke-linecap="butt"/>
+  <path d="M68 222 A192 192 0 0 1 222 68" stroke="#38BDF8" stroke-width="18" stroke-linecap="butt"/>
+  <!-- Crimson rescue lifebuoy ring segments -->
+  <circle cx="256" cy="256" r="132" stroke="#EF4444" stroke-width="50"/>
+  <path d="M256 90 L256 422 M90 256 L422 256 M138 138 L374 374 M374 138 L138 374" stroke="#0B1221" stroke-width="18"/>
+  <!-- Inner dark core for crisp contrast -->
+  <circle cx="256" cy="256" r="96" fill="#0B1221"/>
+  <!-- Diagonal compass star points -->
+  <polygon points="256,256 184,184 236,222" fill="#FFFFFF"/>
+  <polygon points="256,256 328,184 290,236" fill="#FFFFFF"/>
+  <polygon points="256,256 328,328 276,290" fill="#FFFFFF"/>
+  <polygon points="256,256 184,328 222,276" fill="#FFFFFF"/>
+  <!-- Main 4-point nautical compass star -->
+  <polygon points="256,92 278,234 256,256 234,234" fill="#FFFFFF"/>
+  <polygon points="420,256 278,278 256,256 278,234" fill="#FFFFFF"/>
+  <polygon points="256,420 234,278 256,256 278,278" fill="#FFFFFF"/>
+  <polygon points="92,256 234,234 256,256 234,278" fill="#FFFFFF"/>
+  <polygon points="256,92 278,234 256,256" fill="#CBD5E1"/>
+  <polygon points="420,256 278,278 256,256" fill="#CBD5E1"/>
+  <polygon points="256,420 234,278 256,256" fill="#CBD5E1"/>
+  <polygon points="92,256 234,234 256,256" fill="#CBD5E1"/>
+  <circle cx="256" cy="256" r="14" fill="#0B1221"/>
+  <circle cx="256" cy="256" r="7" fill="#38BDF8"/>
+</svg>

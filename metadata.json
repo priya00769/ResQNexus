@@ -1,0 +1,6 @@
+{
+  "name": "BeaconLink",
+  "description": "Emergency distress signal broadcasting, offline GPS tracking, and satellite communication platform connecting disaster and maritime survivors with rescue teams.",
+  "requestFramePermissions": ["geolocation", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
