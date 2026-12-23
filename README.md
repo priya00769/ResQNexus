@@ -2,7 +2,7 @@
 
 ### Connecting Emergencies to Action.
 
-\<p align="center">   \<strong>An AI-Assisted Maritime Emergency Response & Disaster Coordination Platform\</strong> \</p>
+## An AI-Assisted Maritime Emergency Response & Disaster Coordination Platform
 
 ResQ Nexus is an intelligent emergency response and maritime disaster coordination platform developed using Google AI Studio. It is designed to connect survivors, fishermen, emergency responders, and rescue teams through a unified digital environment.
 
@@ -441,8 +441,6 @@ Users should contact the appropriate official emergency services whenever possib
 - Open-Meteo, RainViewer, USGS, NASA EONET and OpenStreetMap for external data services.
 
 ---
-
-\<p align="center">
 &#x20; \<strong>🚨 ResQ Nexus\</strong>
 &#x20; \<br/>
 &#x20; \<em>Connecting Emergencies to Action.\</em>
