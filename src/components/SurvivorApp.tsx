@@ -37,6 +37,13 @@ import {SosBeaconPanel} from './SosBeaconPanel.tsx';
 import {SurvivorDeliveryTracker} from './SurvivorDeliveryTracker.tsx';
 import {SurvivorProfileView} from './SurvivorProfileView.tsx';
 import {HelpGuideView} from './HelpGuideView.tsx';
+import {AlertOctagon, Cable, Cloud, HardDrive} from 'lucide-react';
+import {MeshRelayPanel} from './MeshRelayPanel.tsx';
+import {OfficialAlertsPanel} from './OfficialAlertsPanel.tsx';
+import {OfflineMapDownloader} from './OfflineMapDownloader.tsx';
+import {ResponderAuthPanel} from './ResponderAuthPanel.tsx';
+import {SatelliteHardwarePanel} from './SatelliteHardwarePanel.tsx';
+import type {useFirebaseAuth} from '../hooks/useFirebaseAuth.ts';
 import {WindyWeatherRadar} from './WindyWeatherRadar.tsx';
 import type {
   ComplaintCategory,
@@ -53,7 +60,7 @@ import type {
 } from '../types/rescue.ts';
 
 type SurvivorTab = 'sos' | 'radar' | 'weather' | 'satgps' | 'help' | 'profile';
-type SatSubTab = 'seakit' | 'satellite' | 'gps' | 'mesh' | 'playstore';
+type SatSubTab = 'seakit' | 'alerts' | 'maps' | 'satellite' | 'hardware' | 'mesh' | 'gps' | 'account' | 'playstore';
 
 interface SurvivorAppProps {
   state: RescueStatePayload;
@@ -147,6 +154,7 @@ interface SurvivorAppProps {
   onRelayMeshToServer: (pkt: MeshPeerPacket) => Promise<void>;
   batterySaver: boolean;
   onToggleBatterySaver: () => void;
+  firebaseAuth: ReturnType<typeof useFirebaseAuth>;
 }
 
 const COMPLAINT_CATEGORIES: Array<{id: ComplaintCategory; label: string}> = [
@@ -200,6 +208,7 @@ export const SurvivorApp: React.FC<SurvivorAppProps> = (props) => {
     onRelayMeshToServer,
     batterySaver,
     onToggleBatterySaver,
+    firebaseAuth,
   } = props;
 
   const {t} = useLanguage();
@@ -808,10 +817,14 @@ export const SurvivorApp: React.FC<SurvivorAppProps> = (props) => {
               {(
                 [
                   {id: 'seakit', label: t.seaKit, icon: <Anchor className="h-3.5 w-3.5" />},
+                  {id: 'alerts', label: 'Official Alerts', icon: <AlertOctagon className="h-3.5 w-3.5" />},
+                  {id: 'maps', label: 'Offline Maps', icon: <HardDrive className="h-3.5 w-3.5" />},
                   {id: 'satellite', label: 'Satellite Message', icon: <Satellite className="h-3.5 w-3.5" />},
+                  {id: 'hardware', label: 'Sat Hardware', icon: <Cable className="h-3.5 w-3.5" />},
+                  {id: 'mesh', label: 'Mesh & QR', icon: <Share2 className="h-3.5 w-3.5" />},
                   {id: 'gps', label: 'GPS Tracker', icon: <Compass className="h-3.5 w-3.5" />},
-                  {id: 'mesh', label: 'Medical Info & Nearby', icon: <Share2 className="h-3.5 w-3.5" />},
-                  {id: 'playstore', label: 'Install & Privacy', icon: <Smartphone className="h-3.5 w-3.5" />},
+                  {id: 'account', label: 'Cloud Account', icon: <Cloud className="h-3.5 w-3.5" />},
+                  {id: 'playstore', label: 'Android & Privacy', icon: <Smartphone className="h-3.5 w-3.5" />},
                 ] as const
               ).map((sub) => (
                 <button
@@ -840,12 +853,25 @@ export const SurvivorApp: React.FC<SurvivorAppProps> = (props) => {
               />
             )}
 
+            {satSubTab === 'alerts' && <OfficialAlertsPanel isOnline={isOnline} />}
+
+            {satSubTab === 'maps' && (
+              <OfflineMapDownloader currentFix={currentFix} isOnline={isOnline} />
+            )}
+
             {satSubTab === 'satellite' && (
               <SatelliteTerminal
                 currentFix={currentFix}
                 isOnline={isOnline}
                 packets={state.satellitePackets}
                 onTransmitBurst={onTransmitSatelliteBurst}
+              />
+            )}
+
+            {satSubTab === 'hardware' && (
+              <SatelliteHardwarePanel
+                currentFix={currentFix}
+                onNmeaFix={(lat, lng, speed, heading) => onSetManualFix(lat, lng, speed, heading)}
               />
             )}
 
@@ -871,16 +897,48 @@ export const SurvivorApp: React.FC<SurvivorAppProps> = (props) => {
             )}
 
             {satSubTab === 'mesh' && (
-              <MeshAndProfilePanel
-                peerId={meshPeerId}
-                activePeers={meshActivePeers}
-                receivedPackets={meshReceivedPackets}
-                onBroadcastMeshSos={onBroadcastMeshSos}
-                onRelayToServer={onRelayMeshToServer}
-                currentFix={currentFix}
-                isOnline={isOnline}
-                profile={emergencyProfile}
-                onSaveProfile={onSaveProfile}
+              <div className="space-y-5">
+                <MeshRelayPanel
+                  peerId={meshPeerId}
+                  activePeers={meshActivePeers}
+                  receivedPackets={meshReceivedPackets}
+                  onBroadcastMeshSos={onBroadcastMeshSos}
+                  onRelayToServer={onRelayMeshToServer}
+                  currentFix={currentFix}
+                  isOnline={isOnline}
+                />
+                <MeshAndProfilePanel
+                  peerId={meshPeerId}
+                  activePeers={meshActivePeers}
+                  receivedPackets={meshReceivedPackets}
+                  onBroadcastMeshSos={onBroadcastMeshSos}
+                  onRelayToServer={onRelayMeshToServer}
+                  currentFix={currentFix}
+                  isOnline={isOnline}
+                  profile={emergencyProfile}
+                  onSaveProfile={onSaveProfile}
+                />
+              </div>
+            )}
+
+            {satSubTab === 'account' && (
+              <ResponderAuthPanel
+                mode="survivor"
+                user={firebaseAuth.user}
+                authReady={firebaseAuth.authReady}
+                profile={firebaseAuth.profile}
+                verifiedBadge={firebaseAuth.verifiedBadge}
+                isAdmin={firebaseAuth.isAdmin}
+                dbStatus={firebaseAuth.dbStatus}
+                authError={firebaseAuth.authError}
+                myApplication={firebaseAuth.myApplication}
+                pendingApplications={firebaseAuth.pendingApplications}
+                emergencyProfile={emergencyProfile}
+                onSignIn={firebaseAuth.signInWithGoogle}
+                onSignOut={firebaseAuth.signOutUser}
+                onSyncPrivateProfile={firebaseAuth.syncPrivateProfile}
+                onSubmitApplication={firebaseAuth.submitResponderApplication}
+                onReviewApplication={firebaseAuth.reviewResponderApplication}
               />
             )}
 

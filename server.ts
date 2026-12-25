@@ -18,6 +18,14 @@ import {
   type AssistantHistoryTurn,
   type SupportedLang,
 } from './server/gemini.ts';
+import {
+  beaconToCapXml,
+  dispatchToAgencyWebhook,
+  getGatewayConfigStatus,
+  stateToGeoJson,
+} from './server/agencyGateway.ts';
+import {fetchOfficialGovernmentAlerts} from './server/officialAlerts.ts';
+import {runEmergencyTriage} from './server/triage.ts';
 import {rescueStore} from './server/store.ts';
 import type {ComplaintCategory, ComplaintStatus, OfflineQueuedAction} from './src/types/rescue.ts';
 
@@ -55,18 +63,53 @@ async function startServer() {
     }
   }
 
+  const meshPeers = new Map<string, WebSocket>();
+
   wss.on('connection', (ws) => {
+    let registeredPeerId: string | null = null;
     ws.send(JSON.stringify({type: 'init', payload: rescueStore.getState()}));
     ws.on('message', (raw) => {
       try {
-        const msg = JSON.parse(raw.toString()) as {type?: string};
+        const msg = JSON.parse(raw.toString()) as {
+          type?: string;
+          peerId?: string;
+          targetPeerId?: string;
+          signal?: unknown;
+        };
         if (msg.type === 'ping') {
           ws.send(JSON.stringify({type: 'pong', timestamp: new Date().toISOString()}));
         } else if (msg.type === 'sync:request') {
           ws.send(JSON.stringify({type: 'init', payload: rescueStore.getState()}));
+        } else if (msg.type === 'mesh:register' && typeof msg.peerId === 'string' && msg.peerId.length <= 40) {
+          registeredPeerId = msg.peerId;
+          meshPeers.set(registeredPeerId, ws);
+          ws.send(
+            JSON.stringify({
+              type: 'mesh:peers',
+              peers: Array.from(meshPeers.keys()).filter((id) => id !== registeredPeerId),
+            })
+          );
+          broadcastEvent('mesh:peer-list', Array.from(meshPeers.keys()));
+        } else if (msg.type === 'webrtc:signal' && registeredPeerId && typeof msg.targetPeerId === 'string') {
+          const targetWs = meshPeers.get(msg.targetPeerId);
+          if (targetWs && targetWs.readyState === WebSocket.OPEN) {
+            targetWs.send(
+              JSON.stringify({
+                type: 'webrtc:signal',
+                fromPeerId: registeredPeerId,
+                signal: msg.signal,
+              })
+            );
+          }
         }
       } catch {
         // Ignore malformed client frames
+      }
+    });
+    ws.on('close', () => {
+      if (registeredPeerId) {
+        meshPeers.delete(registeredPeerId);
+        broadcastEvent('mesh:peer-list', Array.from(meshPeers.keys()));
       }
     });
   });
@@ -818,6 +861,104 @@ async function startServer() {
         error: e.message || 'Voice AI Helper could not answer right now.',
       });
     }
+  });
+
+  // Feature 6: Advanced AI-assisted emergency triage & prioritization
+  app.post('/api/triage', async (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const lat = Number(body.lat);
+    const lng = Number(body.lng);
+    const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !notes) {
+      res.status(400).json({error: 'Valid lat, lng, and incident notes are required for AI triage.'});
+      return;
+    }
+    try {
+      const langRaw = body.language;
+      const language =
+        langRaw === 'te' || langRaw === 'ta' || langRaw === 'hi' || langRaw === 'en' ? langRaw : 'en';
+      const result = await runEmergencyTriage({
+        title: typeof body.title === 'string' ? body.title.slice(0, 120) : undefined,
+        hazard: typeof body.hazard === 'string' ? body.hazard.slice(0, 40) : 'maritime',
+        severityHint: typeof body.severityHint === 'string' ? body.severityHint.slice(0, 40) : undefined,
+        peopleCount: Number.isFinite(Number(body.peopleCount)) ? Math.max(1, Number(body.peopleCount)) : 1,
+        batteryPct: Number.isFinite(Number(body.batteryPct)) ? Number(body.batteryPct) : undefined,
+        lat,
+        lng,
+        notes: notes.slice(0, 1000),
+        iceSummary: typeof body.iceSummary === 'string' ? body.iceSummary.slice(0, 300) : undefined,
+        windKnots: Number.isFinite(Number(body.windKnots)) ? Number(body.windKnots) : undefined,
+        waveMeters: Number.isFinite(Number(body.waveMeters)) ? Number(body.waveMeters) : undefined,
+        language,
+      });
+      res.json(result);
+    } catch (err) {
+      const e = err as {statusCode?: number; message?: string};
+      res.status(e.statusCode ?? 502).json({error: e.message || 'AI emergency triage failed.'});
+    }
+  });
+
+  // Feature 7: Official government disaster alerts aggregator (GDACS, NDMA SACHET, USGS, NASA EONET)
+  app.get('/api/official-alerts', async (req, res) => {
+    try {
+      const force = req.query.force === '1';
+      const payload = await fetchOfficialGovernmentAlerts(force);
+      res.json(payload);
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Unable to fetch official government alerts.',
+      });
+    }
+  });
+
+  // Feature 1: Coast Guard & Disaster Management CAP 1.2 XML / GeoJSON Gateway
+  app.get('/api/gateway/status', (_req, res) => {
+    res.json(getGatewayConfigStatus());
+  });
+
+  app.get('/api/gateway/geojson', (_req, res) => {
+    const st = rescueStore.getState();
+    const collection = stateToGeoJson(st.beacons, st.complaints);
+    res.setHeader('Content-Type', 'application/geo+json; charset=utf-8');
+    res.json(collection);
+  });
+
+  app.get('/api/gateway/cap/:beaconId', (req, res) => {
+    const st = rescueStore.getState();
+    const beacon = st.beacons.find((b) => b.id === req.params.beaconId);
+    if (!beacon) {
+      res.status(404).json({error: 'Beacon not found.'});
+      return;
+    }
+    const xml = beaconToCapXml(beacon);
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.send(xml);
+  });
+
+  app.post('/api/gateway/dispatch', async (req, res) => {
+    const body = req.body as {
+      target?: string;
+      format?: string;
+      beaconId?: string;
+    };
+    const target = body.target === 'disaster_mgmt' ? 'disaster_mgmt' : 'coast_guard';
+    const format = body.format === 'geojson' ? 'geojson' : 'cap_xml';
+    const st = rescueStore.getState();
+
+    let payload = '';
+    if (format === 'cap_xml') {
+      const beacon = st.beacons.find((b) => b.id === body.beaconId);
+      if (!beacon) {
+        res.status(404).json({error: 'Select an existing distress beacon before dispatching CAP 1.2 XML.'});
+        return;
+      }
+      payload = beaconToCapXml(beacon);
+    } else {
+      payload = JSON.stringify(stateToGeoJson(st.beacons, st.complaints), null, 2);
+    }
+
+    const result = await dispatchToAgencyWebhook({target, format, payload});
+    res.status(result.ok ? 200 : result.configured ? 502 : 503).json(result);
   });
 
   // Return JSON 404 for unknown API endpoints instead of SPA index.html

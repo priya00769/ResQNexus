@@ -1,0 +1,373 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny baseline
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Auth & Validation Helpers ---
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() &&
+        request.auth.token.email == 'priyakanuru007@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isVerifiedResponder() {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/verifiedResponders/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/verifiedResponders/$(request.auth.uid)).data.active == true
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidCoord(lat, lng) {
+      return lat is number && lat >= -90 && lat <= 90 &&
+             lng is number && lng >= -180 && lng <= 180;
+    }
+
+    // --- Entity Validators ---
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'requestedRole', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'requestedRole', 'callsign', 'agency', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidStr(data.displayName, 1, 80) &&
+        data.role in ['survivor', 'responder', 'admin'] &&
+        data.requestedRole in ['survivor', 'responder'] &&
+        isValidOptionalStr(data, 'callsign', 32) &&
+        isValidOptionalStr(data, 'agency', 80) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'phone', 'bloodGroup', 'medicalNotes', 'emergencyContact', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidOptionalStr(data, 'email', 160) &&
+        isValidOptionalStr(data, 'phone', 40) &&
+        isValidOptionalStr(data, 'bloodGroup', 10) &&
+        isValidOptionalStr(data, 'medicalNotes', 400) &&
+        isValidOptionalStr(data, 'emergencyContact', 160) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVerifiedResponder(data, uid) {
+      return data.keys().hasAll(['uid', 'agency', 'callsign', 'badgeId', 'verifiedByUid', 'active', 'verifiedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'agency', 'callsign', 'badgeId', 'verifiedByUid', 'active', 'verifiedAt', 'updatedAt']) &&
+        data.uid == uid &&
+        isValidStr(data.agency, 2, 80) &&
+        isValidStr(data.callsign, 2, 32) &&
+        isValidStr(data.badgeId, 2, 48) &&
+        isValidStr(data.verifiedByUid, 1, 128) &&
+        data.active is bool &&
+        data.verifiedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidResponderApplication(data, appId) {
+      return data.keys().hasAll(['appId', 'applicantUid', 'displayName', 'agency', 'callsign', 'badgeId', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['appId', 'applicantUid', 'displayName', 'agency', 'callsign', 'badgeId', 'vesselOrUnit', 'notes', 'status', 'reviewedByUid', 'reviewNote', 'createdAt', 'updatedAt']) &&
+        data.appId == appId &&
+        isValidId(data.applicantUid) &&
+        isValidStr(data.displayName, 2, 80) &&
+        isValidStr(data.agency, 2, 80) &&
+        isValidStr(data.callsign, 2, 32) &&
+        isValidStr(data.badgeId, 2, 48) &&
+        isValidOptionalStr(data, 'vesselOrUnit', 80) &&
+        isValidOptionalStr(data, 'notes', 500) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        isValidOptionalStr(data, 'reviewedByUid', 128) &&
+        isValidOptionalStr(data, 'reviewNote', 300) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBeacon(data, beaconId) {
+      return data.keys().hasAll(['beaconId', 'ownerUid', 'callsign', 'hazard', 'severity', 'status', 'lat', 'lng', 'peopleCount', 'batteryPct', 'channel', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['beaconId', 'ownerUid', 'callsign', 'reporterName', 'hazard', 'severity', 'status', 'lat', 'lng', 'peopleCount', 'batteryPct', 'vesselOrLocation', 'notes', 'channel', 'satelliteHexFrame', 'assignedRescuerUid', 'createdAt', 'updatedAt']) &&
+        data.beaconId == beaconId &&
+        isValidId(data.ownerUid) &&
+        isValidStr(data.callsign, 2, 32) &&
+        isValidOptionalStr(data, 'reporterName', 80) &&
+        data.hazard in ['maritime', 'cyclone', 'flood', 'earthquake'] &&
+        data.severity in ['critical', 'urgent', 'medical', 'vessel_adrift'] &&
+        data.status in ['active', 'dispatched', 'en_route', 'rescued'] &&
+        isValidCoord(data.lat, data.lng) &&
+        data.peopleCount is number && data.peopleCount >= 1 && data.peopleCount <= 500 &&
+        data.batteryPct is number && data.batteryPct >= 0 && data.batteryPct <= 100 &&
+        isValidOptionalStr(data, 'vesselOrLocation', 140) &&
+        isValidOptionalStr(data, 'notes', 500) &&
+        data.channel in ['cellular', 'mesh', 'satellite_burst', 'offline_sync'] &&
+        isValidOptionalStr(data, 'satelliteHexFrame', 128) &&
+        isValidOptionalStr(data, 'assignedRescuerUid', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBeaconTriage(data, beaconId) {
+      return data.keys().hasAll(['beaconId', 'ownerUid', 'priority', 'severityScore', 'category', 'recommendedAssets', 'urgencyMinutes', 'safetyAdvice', 'rationale', 'analyzedAt']) &&
+        data.keys().hasOnly(['beaconId', 'ownerUid', 'priority', 'severityScore', 'category', 'recommendedAssets', 'urgencyMinutes', 'safetyAdvice', 'rationale', 'analyzedAt']) &&
+        data.beaconId == beaconId &&
+        isValidId(data.ownerUid) &&
+        data.priority in ['P1', 'P2', 'P3', 'P4'] &&
+        data.severityScore is number && data.severityScore >= 0 && data.severityScore <= 100 &&
+        isValidStr(data.category, 2, 80) &&
+        data.recommendedAssets is list && data.recommendedAssets.size() >= 1 && data.recommendedAssets.size() <= 8 &&
+        data.urgencyMinutes is number && data.urgencyMinutes >= 1 && data.urgencyMinutes <= 1440 &&
+        isValidStr(data.safetyAdvice, 2, 600) &&
+        isValidStr(data.rationale, 2, 600) &&
+        data.analyzedAt is timestamp;
+    }
+
+    function isValidDispatchLog(data, logId) {
+      return data.keys().hasAll(['logId', 'actorUid', 'beaconId', 'agencyTarget', 'format', 'deliveryStatus', 'detail', 'createdAt']) &&
+        data.keys().hasOnly(['logId', 'actorUid', 'beaconId', 'agencyTarget', 'format', 'deliveryStatus', 'detail', 'createdAt']) &&
+        data.logId == logId &&
+        isValidId(data.actorUid) &&
+        isValidStr(data.beaconId, 1, 128) &&
+        isValidStr(data.agencyTarget, 2, 80) &&
+        data.format in ['CAP_1_2_XML', 'GEOJSON'] &&
+        data.deliveryStatus in ['exported', 'webhook_sent', 'webhook_failed', 'not_configured'] &&
+        isValidStr(data.detail, 1, 500) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMeshPacket(data, packetId) {
+      return data.keys().hasAll(['packetId', 'relayerUid', 'senderPeerId', 'callsign', 'hazard', 'lat', 'lng', 'peopleCount', 'batteryPct', 'hexFrame', 'hops', 'ttl', 'createdAt']) &&
+        data.keys().hasOnly(['packetId', 'relayerUid', 'senderPeerId', 'callsign', 'hazard', 'lat', 'lng', 'peopleCount', 'batteryPct', 'hexFrame', 'signature', 'hops', 'ttl', 'createdAt']) &&
+        data.packetId == packetId &&
+        isValidId(data.relayerUid) &&
+        isValidStr(data.senderPeerId, 2, 48) &&
+        isValidStr(data.callsign, 2, 32) &&
+        data.hazard in ['maritime', 'cyclone', 'flood', 'earthquake'] &&
+        isValidCoord(data.lat, data.lng) &&
+        data.peopleCount is number && data.peopleCount >= 1 && data.peopleCount <= 500 &&
+        data.batteryPct is number && data.batteryPct >= 0 && data.batteryPct <= 100 &&
+        isValidStr(data.hexFrame, 8, 128) &&
+        isValidOptionalStr(data, 'signature', 128) &&
+        data.hops is number && data.hops >= 1 && data.hops <= 12 &&
+        data.ttl is number && data.ttl >= 0 && data.ttl <= 12 &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUser(request.resource.data, userId) &&
+        request.resource.data.role == 'survivor' &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+
+      allow update: if isValidId(userId) &&
+        isValidUser(request.resource.data, userId) &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedAt == request.time &&
+        (
+          (
+            isOwner(userId) &&
+            request.resource.data.role == resource.data.role &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'requestedRole', 'callsign', 'agency', 'updatedAt'])
+          ) ||
+          (
+            isAdmin() &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'role', 'callsign', 'agency', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+
+      match /private/info {
+        allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(userId) &&
+          isOwner(userId) &&
+          isValidUserPrivateInfo(request.resource.data, userId) &&
+          request.resource.data.updatedAt == request.time;
+        allow update: if isValidId(userId) &&
+          isOwner(userId) &&
+          isValidUserPrivateInfo(request.resource.data, userId) &&
+          request.resource.data.uid == resource.data.uid &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'phone', 'bloodGroup', 'medicalNotes', 'emergencyContact', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    match /verifiedResponders/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) &&
+        isAdmin() &&
+        isValidVerifiedResponder(request.resource.data, uid) &&
+        request.resource.data.verifiedByUid == request.auth.uid &&
+        request.resource.data.verifiedAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+      allow update: if isValidId(uid) &&
+        isAdmin() &&
+        isValidVerifiedResponder(request.resource.data, uid) &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.verifiedAt == resource.data.verifiedAt &&
+        request.resource.data.updatedAt == request.time &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['agency', 'callsign', 'badgeId', 'verifiedByUid', 'active', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /responderApplications/{appId} {
+      allow get: if isValidId(appId) && isVerifiedUser() && (
+        resource.data.applicantUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.applicantUid == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isValidId(appId) &&
+        isVerifiedUser() &&
+        isValidResponderApplication(request.resource.data, appId) &&
+        request.resource.data.applicantUid == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        !('reviewedByUid' in request.resource.data) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+
+      allow update: if isValidId(appId) &&
+        isAdmin() &&
+        resource.data.status == 'pending' &&
+        isValidResponderApplication(request.resource.data, appId) &&
+        request.resource.data.appId == resource.data.appId &&
+        request.resource.data.applicantUid == resource.data.applicantUid &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.status in ['approved', 'rejected'] &&
+        request.resource.data.reviewedByUid == request.auth.uid &&
+        request.resource.data.updatedAt == request.time &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedByUid', 'reviewNote', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    match /beacons/{beaconId} {
+      allow get: if isValidId(beaconId) && isVerifiedUser() && (
+        resource.data.ownerUid == request.auth.uid || isVerifiedResponder()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.ownerUid == request.auth.uid || isVerifiedResponder()
+      );
+
+      allow create: if isValidId(beaconId) &&
+        isVerifiedUser() &&
+        isValidBeacon(request.resource.data, beaconId) &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.status == 'active' &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+
+      allow update: if isValidId(beaconId) &&
+        isVerifiedUser() &&
+        resource.data.status != 'rescued' &&
+        isValidBeacon(request.resource.data, beaconId) &&
+        request.resource.data.beaconId == resource.data.beaconId &&
+        request.resource.data.ownerUid == resource.data.ownerUid &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedAt == request.time &&
+        (
+          (
+            resource.data.ownerUid == request.auth.uid &&
+            request.resource.data.status == resource.data.status &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lat', 'lng', 'batteryPct', 'notes', 'peopleCount', 'updatedAt'])
+          ) ||
+          (
+            isVerifiedResponder() &&
+            request.resource.data.status in ['dispatched', 'en_route', 'rescued'] &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'assignedRescuerUid', 'notes', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+
+      match /triage/latest {
+        allow get: if isValidId(beaconId) && isVerifiedUser() && (
+          resource.data.ownerUid == request.auth.uid || isVerifiedResponder()
+        );
+        allow list: if false;
+        allow create, update: if isValidId(beaconId) &&
+          isVerifiedUser() &&
+          isValidBeaconTriage(request.resource.data, beaconId) &&
+          (
+            request.resource.data.ownerUid == request.auth.uid || isVerifiedResponder()
+          ) &&
+          request.resource.data.analyzedAt == request.time;
+        allow delete: if false;
+      }
+    }
+
+    match /dispatchGateways/{logId} {
+      allow get: if isValidId(logId) && isVerifiedResponder();
+      allow list: if isVerifiedResponder();
+      allow create: if isValidId(logId) &&
+        isVerifiedResponder() &&
+        isValidDispatchLog(request.resource.data, logId) &&
+        request.resource.data.actorUid == request.auth.uid &&
+        request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /meshPackets/{packetId} {
+      allow get: if isValidId(packetId) && isVerifiedUser() && (
+        resource.data.relayerUid == request.auth.uid || isVerifiedResponder()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.relayerUid == request.auth.uid || isVerifiedResponder()
+      );
+      allow create: if isValidId(packetId) &&
+        isVerifiedUser() &&
+        isValidMeshPacket(request.resource.data, packetId) &&
+        request.resource.data.relayerUid == request.auth.uid &&
+        request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

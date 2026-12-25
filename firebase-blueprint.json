@@ -1,0 +1,202 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Public non-PII user account profile and role binding.",
+      "type": "object",
+      "properties": {
+        "uid": {"type": "string", "description": "Firebase Auth UID matching document ID."},
+        "displayName": {"type": "string", "description": "Display name shown to crew or dispatch."},
+        "role": {"type": "string", "enum": ["survivor", "responder", "admin"], "description": "System role; self-create is strictly locked to survivor."},
+        "requestedRole": {"type": "string", "enum": ["survivor", "responder"], "description": "Requested operational role."},
+        "callsign": {"type": "string", "description": "Optional vessel or rescue callsign."},
+        "agency": {"type": "string", "description": "Optional marine or rescue agency name."},
+        "createdAt": {"type": "string", "format": "date-time", "description": "Creation server timestamp."},
+        "updatedAt": {"type": "string", "format": "date-time", "description": "Last update server timestamp."}
+      },
+      "required": ["uid", "displayName", "role", "requestedRole", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Split private PII and ICE medical contact info (owner-only read/write).",
+      "type": "object",
+      "properties": {
+        "uid": {"type": "string", "description": "Owner Firebase Auth UID."},
+        "email": {"type": "string", "description": "Verified account email address."},
+        "phone": {"type": "string", "description": "Personal or family contact phone."},
+        "bloodGroup": {"type": "string", "description": "Blood group for medical emergencies."},
+        "medicalNotes": {"type": "string", "description": "Allergies or medical conditions."},
+        "emergencyContact": {"type": "string", "description": "Shore next-of-kin contact."},
+        "updatedAt": {"type": "string", "format": "date-time", "description": "Last update server timestamp."}
+      },
+      "required": ["uid", "updatedAt"]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Server/owner-seeded admin authorization document.",
+      "type": "object",
+      "properties": {
+        "uid": {"type": "string"},
+        "grantedAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["uid", "grantedAt"]
+    },
+    "VerifiedResponder": {
+      "title": "VerifiedResponder",
+      "description": "Admin-issued verification credential granting responder read/dispatch authority.",
+      "type": "object",
+      "properties": {
+        "uid": {"type": "string"},
+        "agency": {"type": "string"},
+        "callsign": {"type": "string"},
+        "badgeId": {"type": "string"},
+        "verifiedByUid": {"type": "string"},
+        "active": {"type": "boolean"},
+        "verifiedAt": {"type": "string", "format": "date-time"},
+        "updatedAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["uid", "agency", "callsign", "badgeId", "verifiedByUid", "active", "verifiedAt", "updatedAt"]
+    },
+    "ResponderApplication": {
+      "title": "ResponderApplication",
+      "description": "Verification application submitted by a rescuer requesting official responder access.",
+      "type": "object",
+      "properties": {
+        "appId": {"type": "string"},
+        "applicantUid": {"type": "string"},
+        "displayName": {"type": "string"},
+        "agency": {"type": "string"},
+        "callsign": {"type": "string"},
+        "badgeId": {"type": "string"},
+        "vesselOrUnit": {"type": "string"},
+        "notes": {"type": "string"},
+        "status": {"type": "string", "enum": ["pending", "approved", "rejected"]},
+        "reviewedByUid": {"type": "string"},
+        "reviewNote": {"type": "string"},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "updatedAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["appId", "applicantUid", "displayName", "agency", "callsign", "badgeId", "status", "createdAt", "updatedAt"]
+    },
+    "Beacon": {
+      "title": "Beacon",
+      "description": "Cloud-persisted emergency SOS distress beacon record.",
+      "type": "object",
+      "properties": {
+        "beaconId": {"type": "string"},
+        "ownerUid": {"type": "string"},
+        "callsign": {"type": "string"},
+        "reporterName": {"type": "string"},
+        "hazard": {"type": "string", "enum": ["maritime", "cyclone", "flood", "earthquake"]},
+        "severity": {"type": "string", "enum": ["critical", "urgent", "medical", "vessel_adrift"]},
+        "status": {"type": "string", "enum": ["active", "dispatched", "en_route", "rescued"]},
+        "lat": {"type": "number"},
+        "lng": {"type": "number"},
+        "peopleCount": {"type": "number"},
+        "batteryPct": {"type": "number"},
+        "vesselOrLocation": {"type": "string"},
+        "notes": {"type": "string"},
+        "channel": {"type": "string", "enum": ["cellular", "mesh", "satellite_burst", "offline_sync"]},
+        "satelliteHexFrame": {"type": "string"},
+        "assignedRescuerUid": {"type": "string"},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "updatedAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["beaconId", "ownerUid", "callsign", "hazard", "severity", "status", "lat", "lng", "peopleCount", "batteryPct", "channel", "createdAt", "updatedAt"]
+    },
+    "BeaconTriage": {
+      "title": "BeaconTriage",
+      "description": "AI-assisted triage prioritization attached to a distress beacon.",
+      "type": "object",
+      "properties": {
+        "beaconId": {"type": "string"},
+        "ownerUid": {"type": "string"},
+        "priority": {"type": "string", "enum": ["P1", "P2", "P3", "P4"]},
+        "severityScore": {"type": "number"},
+        "category": {"type": "string"},
+        "recommendedAssets": {"type": "array", "items": {"type": "string"}},
+        "urgencyMinutes": {"type": "number"},
+        "safetyAdvice": {"type": "string"},
+        "rationale": {"type": "string"},
+        "analyzedAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["beaconId", "ownerUid", "priority", "severityScore", "category", "recommendedAssets", "urgencyMinutes", "safetyAdvice", "rationale", "analyzedAt"]
+    },
+    "DispatchGatewayLog": {
+      "title": "DispatchGatewayLog",
+      "description": "Outbound CAP 1.2 / GeoJSON agency gateway audit entry.",
+      "type": "object",
+      "properties": {
+        "logId": {"type": "string"},
+        "actorUid": {"type": "string"},
+        "beaconId": {"type": "string"},
+        "agencyTarget": {"type": "string"},
+        "format": {"type": "string", "enum": ["CAP_1_2_XML", "GEOJSON"]},
+        "deliveryStatus": {"type": "string", "enum": ["exported", "webhook_sent", "webhook_failed", "not_configured"]},
+        "detail": {"type": "string"},
+        "createdAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["logId", "actorUid", "beaconId", "agencyTarget", "format", "deliveryStatus", "detail", "createdAt"]
+    },
+    "MeshPacket": {
+      "title": "MeshPacket",
+      "description": "Relayed multi-hop D2D mesh packet uploaded by a gateway node.",
+      "type": "object",
+      "properties": {
+        "packetId": {"type": "string"},
+        "relayerUid": {"type": "string"},
+        "senderPeerId": {"type": "string"},
+        "callsign": {"type": "string"},
+        "hazard": {"type": "string", "enum": ["maritime", "cyclone", "flood", "earthquake"]},
+        "lat": {"type": "number"},
+        "lng": {"type": "number"},
+        "peopleCount": {"type": "number"},
+        "batteryPct": {"type": "number"},
+        "hexFrame": {"type": "string"},
+        "signature": {"type": "string"},
+        "hops": {"type": "number"},
+        "ttl": {"type": "number"},
+        "createdAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["packetId", "relayerUid", "senderPeerId", "callsign", "hazard", "lat", "lng", "peopleCount", "batteryPct", "hexFrame", "hops", "ttl", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {"$ref": "#/entities/User"},
+      "description": "Public non-PII user account profile."
+    },
+    "/users/{userId}/private/info": {
+      "schema": {"$ref": "#/entities/UserPrivateInfo"},
+      "description": "Private PII and medical ICE info strictly accessible only by owner or verified admin."
+    },
+    "/admins/{uid}": {
+      "schema": {"$ref": "#/entities/Admin"},
+      "description": "Admin role assignment documents."
+    },
+    "/verifiedResponders/{uid}": {
+      "schema": {"$ref": "#/entities/VerifiedResponder"},
+      "description": "Admin-approved verified responder authorizations."
+    },
+    "/responderApplications/{appId}": {
+      "schema": {"$ref": "#/entities/ResponderApplication"},
+      "description": "Responder verification applications."
+    },
+    "/beacons/{beaconId}": {
+      "schema": {"$ref": "#/entities/Beacon"},
+      "description": "Cloud-synced SOS distress beacons."
+    },
+    "/beacons/{beaconId}/triage/latest": {
+      "schema": {"$ref": "#/entities/BeaconTriage"},
+      "description": "AI emergency classification and prioritization snapshot for a beacon."
+    },
+    "/dispatchGateways/{logId}": {
+      "schema": {"$ref": "#/entities/DispatchGatewayLog"},
+      "description": "Audit log of CAP 1.2 / GeoJSON Coast Guard & disaster management exports/webhooks."
+    },
+    "/meshPackets/{packetId}": {
+      "schema": {"$ref": "#/entities/MeshPacket"},
+      "description": "Multi-hop D2D mesh relay packets uploaded when a node regains connectivity."
+    }
+  }
+}

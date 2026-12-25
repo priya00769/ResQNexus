@@ -1,10 +1,9 @@
-import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import React, {useMemo, useState} from 'react';
 import {
   BatteryCharging,
   Building2,
   CheckCircle2,
   CloudRainWind,
-  ExternalLink,
   Globe,
   HelpCircle,
   LogOut,
@@ -15,7 +14,6 @@ import {
   Plus,
   Power,
   Radio,
-  RefreshCw,
   Satellite,
   Send,
   ShieldCheck,
@@ -42,6 +40,17 @@ import {RescuerProfileView} from './RescuerProfileView.tsx';
 import {ResQnexusLogo} from './ResQnexusLogo.tsx';
 import {SatelliteTerminal} from './SatelliteTerminal.tsx';
 import {HelpGuideView} from './HelpGuideView.tsx';
+import {BarChart3, Cable, Cloud, HardDrive, Share2, Sparkles} from 'lucide-react';
+import {AgencyGatewayPanel} from './AgencyGatewayPanel.tsx';
+import {AiTriagePanel} from './AiTriagePanel.tsx';
+import {MeshRelayPanel} from './MeshRelayPanel.tsx';
+import {OfficialAlertsPanel} from './OfficialAlertsPanel.tsx';
+import {OfflineMapDownloader} from './OfflineMapDownloader.tsx';
+import {RescueAnalyticsPanel} from './RescueAnalyticsPanel.tsx';
+import {ResponderAuthPanel} from './ResponderAuthPanel.tsx';
+import {SatelliteHardwarePanel} from './SatelliteHardwarePanel.tsx';
+import type {useFirebaseAuth} from '../hooks/useFirebaseAuth.ts';
+import type {MeshPeerPacket} from '../types/rescue.ts';
 import {WindyWeatherRadar} from './WindyWeatherRadar.tsx';
 import type {
   BeaconStatus,
@@ -51,7 +60,6 @@ import type {
   DispatchMessage,
   DistressBeacon,
   GpsBreadcrumb,
-  LiveDisasterEvent,
   OfflineQueuedAction,
   RescueStatePayload,
   RescuerProfile,
@@ -61,7 +69,19 @@ import type {
 } from '../types/rescue.ts';
 
 type RescuerTab = 'inbox' | 'radar' | 'weather' | 'stations' | 'help' | 'profile';
-type StationSubTab = 'agencies' | 'drift' | 'satellite' | 'disasters' | 'playstore';
+type StationSubTab =
+  | 'agencies'
+  | 'auth'
+  | 'triage'
+  | 'analytics'
+  | 'gateway'
+  | 'disasters'
+  | 'maps'
+  | 'hardware'
+  | 'mesh'
+  | 'drift'
+  | 'satellite'
+  | 'playstore';
 
 interface RescuerAppProps {
   state: RescueStatePayload;
@@ -147,6 +167,14 @@ interface RescuerAppProps {
   onSaveRescuerProfile: (profile: RescuerProfile) => Promise<void>;
   batterySaver: boolean;
   onToggleBatterySaver: () => void;
+  firebaseAuth: ReturnType<typeof useFirebaseAuth>;
+  meshPeerId: string;
+  meshActivePeers: string[];
+  meshReceivedPackets: MeshPeerPacket[];
+  onBroadcastMeshSos: (
+    input: Omit<MeshPeerPacket, 'packetId' | 'senderPeerId' | 'hops' | 'sentAt'>
+  ) => MeshPeerPacket;
+  onRelayMeshToServer: (pkt: MeshPeerPacket) => Promise<void>;
 }
 
 export const RescuerApp: React.FC<RescuerAppProps> = (props) => {
@@ -189,6 +217,12 @@ export const RescuerApp: React.FC<RescuerAppProps> = (props) => {
     onSaveRescuerProfile,
     batterySaver,
     onToggleBatterySaver,
+    firebaseAuth,
+    meshPeerId,
+    meshActivePeers,
+    meshReceivedPackets,
+    onBroadcastMeshSos,
+    onRelayMeshToServer,
   } = props;
 
   const {t} = useLanguage();
@@ -206,9 +240,6 @@ export const RescuerApp: React.FC<RescuerAppProps> = (props) => {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{kind: 'ok' | 'err'; text: string} | null>(null);
   const [replyText, setReplyText] = useState('');
-
-  const [liveEvents, setLiveEvents] = useState<LiveDisasterEvent[]>([]);
-  const [loadingEvents, setLoadingEvents] = useState(false);
 
   const activeUnit = useMemo(
     () => state.rescuers.find((r) => r.id === activeRescuerId) ?? state.rescuers[0] ?? null,
@@ -239,25 +270,6 @@ export const RescuerApp: React.FC<RescuerAppProps> = (props) => {
 
   const pendingTotal = pendingComplaints.length + unassignedBeacons.length;
   const useLiveGoogleMap = Boolean(mapsApiKey) && isOnline && !preferOfflineRadar && !mapsQuotaExceeded;
-
-  const loadDisasters = useCallback(async () => {
-    if (!isOnline) return;
-    setLoadingEvents(true);
-    try {
-      const res = await fetch('/api/live-hazards');
-      if (!res.ok) return;
-      const data = (await res.json()) as {events: LiveDisasterEvent[]};
-      setLiveEvents(Array.isArray(data.events) ? data.events : []);
-    } finally {
-      setLoadingEvents(false);
-    }
-  }, [isOnline]);
-
-  useEffect(() => {
-    if (tab === 'stations' && stationSubTab === 'disasters' && liveEvents.length === 0) {
-      void loadDisasters();
-    }
-  }, [liveEvents.length, loadDisasters, stationSubTab, tab]);
 
   const handleCheckInUnit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1049,10 +1061,17 @@ export const RescuerApp: React.FC<RescuerAppProps> = (props) => {
               {(
                 [
                   {id: 'agencies', label: 'Agencies & Teams', icon: <Building2 className="h-3.5 w-3.5" />},
+                  {id: 'auth', label: 'Auth & Cloud DB', icon: <Cloud className="h-3.5 w-3.5" />},
+                  {id: 'triage', label: 'AI Triage', icon: <Sparkles className="h-3.5 w-3.5" />},
+                  {id: 'analytics', label: 'Analytics & Optimizer', icon: <BarChart3 className="h-3.5 w-3.5" />},
+                  {id: 'gateway', label: 'Coast Guard Gateway', icon: <ShieldCheck className="h-3.5 w-3.5" />},
+                  {id: 'disasters', label: 'Official Alerts', icon: <Globe className="h-3.5 w-3.5" />},
+                  {id: 'maps', label: 'Offline Maps', icon: <HardDrive className="h-3.5 w-3.5" />},
+                  {id: 'hardware', label: 'Sat Hardware', icon: <Cable className="h-3.5 w-3.5" />},
+                  {id: 'mesh', label: 'Mesh & QR', icon: <Share2 className="h-3.5 w-3.5" />},
                   {id: 'drift', label: t.driftEstimator, icon: <Wind className="h-3.5 w-3.5" />},
                   {id: 'satellite', label: 'Satellite Messages', icon: <Satellite className="h-3.5 w-3.5" />},
-                  {id: 'disasters', label: 'Earthquakes & Disasters', icon: <Globe className="h-3.5 w-3.5" />},
-                  {id: 'playstore', label: 'Install & Privacy', icon: <Smartphone className="h-3.5 w-3.5" />},
+                  {id: 'playstore', label: 'Android & Privacy', icon: <Smartphone className="h-3.5 w-3.5" />},
                 ] as const
               ).map((sub) => (
                 <button
@@ -1070,6 +1089,71 @@ export const RescuerApp: React.FC<RescuerAppProps> = (props) => {
                 </button>
               ))}
             </div>
+
+            {stationSubTab === 'auth' && (
+              <ResponderAuthPanel
+                mode="rescuer"
+                user={firebaseAuth.user}
+                authReady={firebaseAuth.authReady}
+                profile={firebaseAuth.profile}
+                verifiedBadge={firebaseAuth.verifiedBadge}
+                isAdmin={firebaseAuth.isAdmin}
+                dbStatus={firebaseAuth.dbStatus}
+                authError={firebaseAuth.authError}
+                myApplication={firebaseAuth.myApplication}
+                pendingApplications={firebaseAuth.pendingApplications}
+                onSignIn={firebaseAuth.signInWithGoogle}
+                onSignOut={firebaseAuth.signOutUser}
+                onSubmitApplication={firebaseAuth.submitResponderApplication}
+                onReviewApplication={firebaseAuth.reviewResponderApplication}
+              />
+            )}
+
+            {stationSubTab === 'triage' && (
+              <AiTriagePanel
+                beacons={state.beacons}
+                complaints={state.complaints}
+                currentFix={{lat: currentFix.lat, lng: currentFix.lng}}
+                isOnline={isOnline}
+                onSaveTriage={firebaseAuth.saveTriageToCloud}
+              />
+            )}
+
+            {stationSubTab === 'analytics' && (
+              <RescueAnalyticsPanel
+                beacons={state.beacons}
+                complaints={state.complaints}
+                rescuers={state.rescuers}
+                onAssignUnit={onAcceptMission}
+              />
+            )}
+
+            {stationSubTab === 'gateway' && (
+              <AgencyGatewayPanel beacons={state.beacons} isOnline={isOnline} />
+            )}
+
+            {stationSubTab === 'maps' && (
+              <OfflineMapDownloader currentFix={currentFix} isOnline={isOnline} />
+            )}
+
+            {stationSubTab === 'hardware' && (
+              <SatelliteHardwarePanel
+                currentFix={currentFix}
+                onNmeaFix={(lat, lng, speed, heading) => onSetManualFix(lat, lng, speed, heading)}
+              />
+            )}
+
+            {stationSubTab === 'mesh' && (
+              <MeshRelayPanel
+                peerId={meshPeerId}
+                activePeers={meshActivePeers}
+                receivedPackets={meshReceivedPackets}
+                onBroadcastMeshSos={onBroadcastMeshSos}
+                onRelayToServer={onRelayMeshToServer}
+                currentFix={currentFix}
+                isOnline={isOnline}
+              />
+            )}
 
             {stationSubTab === 'drift' && (
               <DriftEstimatorPanel
@@ -1113,46 +1197,7 @@ export const RescuerApp: React.FC<RescuerAppProps> = (props) => {
             )}
 
             {stationSubTab === 'disasters' && (
-              <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 space-y-4">
-                <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
-                  <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                    Live USGS Earthquakes &amp; NASA EONET Disasters ({liveEvents.length})
-                  </h2>
-                  <button
-                    type="button"
-                    disabled={loadingEvents || !isOnline}
-                    onClick={() => void loadDisasters()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold dark:border-slate-700 cursor-pointer"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 ${loadingEvents ? 'animate-spin' : ''}`} />
-                    Refresh
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[420px] overflow-y-auto">
-                  {liveEvents.slice(0, 16).map((ev) => (
-                    <div key={ev.id} className="rounded-lg border border-slate-200 p-3 dark:border-slate-800 space-y-1">
-                      <div className="flex items-center justify-between text-xs font-mono">
-                        <span className="font-bold text-sky-700 dark:text-sky-400">
-                          {ev.source} · {ev.hazard.toUpperCase()}
-                        </span>
-                        <span className="text-amber-700 dark:text-amber-400">{ev.severity}</span>
-                      </div>
-                      <div className="text-xs font-bold text-slate-900 dark:text-white">{ev.title}</div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">{ev.details}</div>
-                      {ev.officialUrl.startsWith('https://') && (
-                        <a
-                          href={ev.officialUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-600 hover:underline dark:text-sky-400"
-                        >
-                          Official Source <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <OfficialAlertsPanel isOnline={isOnline} />
             )}
 
             {stationSubTab === 'playstore' && <PlayStoreReadinessPanel />}

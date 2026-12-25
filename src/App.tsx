@@ -3,6 +3,7 @@ import {AiVoiceAssistant} from './components/AiVoiceAssistant.tsx';
 import {RescuerApp} from './components/RescuerApp.tsx';
 import {SplashScreen, type SelectedAppMode} from './components/SplashScreen.tsx';
 import {SurvivorApp} from './components/SurvivorApp.tsx';
+import {useFirebaseAuth} from './hooks/useFirebaseAuth.ts';
 import {useMeshRelay} from './hooks/useMeshRelay.ts';
 import {useOfflineGps} from './hooks/useOfflineGps.ts';
 import {useOnlineStatus} from './hooks/useOnlineStatus.ts';
@@ -66,6 +67,7 @@ export default function App() {
   const {isOnline, simulatedBlackout, setSimulatedBlackout} = useOnlineStatus();
   const network = useRescueNetwork(isOnline);
   const gps = useOfflineGps(batterySaver);
+  const firebaseAuth = useFirebaseAuth();
 
   const relayMeshPacketToServer = useCallback(
     async (pkt: MeshPeerPacket) => {
@@ -239,7 +241,13 @@ export default function App() {
           onClearTrack={gps.clearTrack}
           selectedBeaconId={selectedBeaconId}
           onSelectBeacon={handleSelectBeacon}
-          onBroadcastBeacon={network.broadcastBeacon}
+          onBroadcastBeacon={async (payload) => {
+            const res = await network.broadcastBeacon(payload);
+            if (firebaseAuth.user?.emailVerified) {
+              void firebaseAuth.syncBeaconToCloud(res.beacon);
+            }
+            return res;
+          }}
           onSubmitComplaint={network.submitComplaint}
           onSendMessage={network.sendMessage}
           onAppendBreadcrumbToBeacon={network.appendBreadcrumbToServer}
@@ -258,6 +266,7 @@ export default function App() {
           onRelayMeshToServer={relayMeshPacketToServer}
           batterySaver={batterySaver}
           onToggleBatterySaver={() => setBatterySaver((b) => !b)}
+          firebaseAuth={firebaseAuth}
         />
         <AiVoiceAssistant
           role="survivor"
@@ -311,6 +320,12 @@ export default function App() {
         onSaveRescuerProfile={handleSaveRescuerProfile}
         batterySaver={batterySaver}
         onToggleBatterySaver={() => setBatterySaver((b) => !b)}
+        firebaseAuth={firebaseAuth}
+        meshPeerId={mesh.peerId}
+        meshActivePeers={mesh.activePeers}
+        meshReceivedPackets={mesh.receivedPackets}
+        onBroadcastMeshSos={mesh.broadcastMeshSos}
+        onRelayMeshToServer={relayMeshPacketToServer}
       />
       <AiVoiceAssistant
         role="rescuer"
